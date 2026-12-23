@@ -12,8 +12,9 @@ Concierge, Unity, and Umojee Vision.
 - This service owns an SOS **case**, its contact snapshots, attempt state,
   durable outbox work, and final outcome.
 - Digital notifications and voice dispatch are provider adapters. The MVP ships
-  with **mock adapters** by default. A real **Telnyx SMS** adapter is available
-  behind `ADAPTER_MODE=telnyx`.
+  with **mock adapters** by default. Real **Telnyx SMS**, **LiveKit/Telnyx SIP
+  voice dispatch**, and an **emergency voice-agent worker** are included behind
+  configuration, but they require provider credentials for real E2E runs.
 - The service is not publicly exposed. Node authenticates to it with an HMAC
   service signature.
 
@@ -31,12 +32,12 @@ Emergency API
              ▼
 Durable outbox worker
    ├─ SMS adapter (Telnyx or mock)
-   ├─ voice / authority adapters (mock in MVP)
+   ├─ voice adapter (mock or LiveKit/Telnyx SIP)
    └─ final state transitions
              │
              ▼
-Emergency voice agent (future real LiveKit/Telnyx adapter)
-   └─ reports AMD / call outcome against an attempt token
+Emergency voice agent worker
+   └─ LiveKit agent + Groq STT/LLM/TTS + AMD, reports via attempt token
 ```
 
 ### Important design decisions
@@ -204,15 +205,50 @@ pytest -q
 Tests use SQLite in-memory and mock adapters. No external provider credentials
 are required.
 
+## Voice and agent integration
+
+The real voice path is included in code but is not enabled by default:
+
+```dotenv
+VOICE_ADAPTER_MODE=livekit
+LIVEKIT_URL=wss://...
+LIVEKIT_API_KEY=
+LIVEKIT_API_SECRET=
+LIVEKIT_OUTBOUND_TRUNK_ID=
+TELNYX_FROM_NUMBER=
+EMERGENCY_AGENT_NAME=umojee-emergency-agent
+AGENT_CALLBACK_SECRET=
+GROQ_API_KEY=
+EMERGENCY_API_BASE_URL=http://localhost:8000
+```
+
+Start the emergency agent worker separately:
+
+```bash
+python -m emergency_service.agent.main start
+```
+
+Or use the optional Compose profile:
+
+```bash
+docker compose --profile voice up -d --build emergency-agent
+```
+
+The worker is named `umojee-emergency-agent`, reports AMD through
+`/api/v1/emergency/internal/attempts/{attempt_id}/amd` using a per-attempt token,
+and is dispatched only for emergency rooms. The code is present, but real
+provider E2E verification needs valid LiveKit/Telnyx trunk and Groq credentials.
+
 ## MVP not included yet
 
-- real LiveKit/Telnyx SIP voice dispatch,
-- real emergency agent worker,
-- signature verification on provider webhooks,
+- real-provider end-to-end verification (Telnyx SMS, LiveKit/Telnyx SIP, Groq),
+- signature verification on provider webhooks / SMS delivery receipts,
 - field-level encryption / KMS,
 - retention and audit export,
 - rate limiting and abuse protection,
-- production metrics/tracing/alerting.
+- production metrics/tracing/alerting,
+- Node integration client in the main Umojee backend.
 
 These are the next phases. The service boundary, durable outbox, auth,
-idempotency, status API, and mock workflow are established first.
+idempotency, status API, mock workflow, Telnyx SMS adapter, and real voice/agent
+code paths are established first.

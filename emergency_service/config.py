@@ -30,6 +30,16 @@ class Settings(BaseSettings):
     telnyx_api_key: str = ""
     telnyx_from_number: str = ""
 
+    # Voice dispatch. mock = local workflow only; livekit = real LiveKit SIP/Telnyx.
+    voice_adapter_mode: str = "mock"
+    livekit_url: str = ""
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
+    livekit_outbound_trunk_id: str = ""
+    emergency_agent_name: str = "umojee-emergency-agent"
+    ringing_timeout_seconds: int = 30
+    max_call_duration_seconds: int = 600
+
     max_contacts: int = 10
     outbox_max_attempts: int = 5
     outbox_lease_seconds: int = 60

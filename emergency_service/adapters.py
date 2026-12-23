@@ -7,6 +7,8 @@ separate future integration; the voice adapter remains a mock for now.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import uuid
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -32,6 +34,7 @@ class VoiceAdapter(Protocol):
         attempt_id: str,
         to: str,
         message: str,
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -113,11 +116,115 @@ class MockVoice:
         attempt_id: str,
         to: str,
         message: str,
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return {
             "status": "dialing",
             "provider": self.provider_name,
             "provider_ref": f"mock-call-{uuid.uuid4().hex[:12]}",
+        }
+
+
+class LiveKitVoice:
+    """Dispatch an emergency agent and place an outbound SIP call via Telnyx.
+
+    Requires LIVEKIT_* and LIVEKIT_OUTBOUND_TRUNK_ID. The actual
+    umojee-emergency-agent worker runs separately (emergency_service.agent).
+    """
+
+    provider_name = "livekit"
+
+    def __init__(
+        self,
+        *,
+        url: str,
+        api_key: str,
+        api_secret: str,
+        outbound_trunk_id: str,
+        agent_name: str,
+        from_number: str = "",
+        ringing_timeout_seconds: int = 30,
+        max_call_duration_seconds: int = 600,
+    ) -> None:
+        if not all((url, api_key, api_secret, outbound_trunk_id, agent_name)):
+            raise RuntimeError(
+                "LiveKit voice requires LIVEKIT_URL, LIVEKIT_API_KEY, "
+                "LIVEKIT_API_SECRET, LIVEKIT_OUTBOUND_TRUNK_ID, and EMERGENCY_AGENT_NAME"
+            )
+        try:
+            from livekit import api as livekit_api
+        except ImportError as exc:
+            raise RuntimeError("livekit-api is required for VOICE_ADAPTER_MODE=livekit") from exc
+        self._api = livekit_api
+        self._url = url
+        self._api_key = api_key
+        self._api_secret = api_secret
+        self._outbound_trunk_id = outbound_trunk_id
+        self._agent_name = agent_name
+        self._from_number = from_number
+        self._ringing_timeout_seconds = ringing_timeout_seconds
+        self._max_call_duration_seconds = max_call_duration_seconds
+
+    def dispatch(
+        self,
+        *,
+        case_id: str,
+        attempt_id: str,
+        to: str,
+        message: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        room = f"emergency-{case_id}-{attempt_id[-8:]}"
+        payload = dict(metadata or {})
+        payload.setdefault("eventId", case_id)
+        payload.setdefault("attemptId", attempt_id)
+
+        async def _run() -> Any:
+            client = self._api.LiveKitAPI(self._url, self._api_key, self._api_secret)
+            try:
+                await client.agent_dispatch.create_dispatch(
+                    self._api.CreateAgentDispatchRequest(
+                        agent_name=self._agent_name,
+                        room=room,
+                        metadata=json.dumps(payload),
+                    )
+                )
+                request = self._api.CreateSIPParticipantRequest(
+                    room_name=room,
+                    sip_trunk_id=self._outbound_trunk_id,
+                    sip_call_to=to,
+                    participant_identity=f"contact-{attempt_id[-8:]}",
+                    participant_name="Emergency contact",
+                    wait_until_answered=True,
+                )
+                request.ringing_timeout.FromSeconds(self._ringing_timeout_seconds)
+                request.max_call_duration.FromSeconds(self._max_call_duration_seconds)
+                if self._from_number:
+                    request.sip_number = self._from_number
+                return await client.sip.create_sip_participant(request)
+            except Exception:
+                try:
+                    await client.room.delete_room(self._api.DeleteRoomRequest(room=room))
+                except Exception:
+                    pass
+                raise
+            finally:
+                await client.aclose()
+
+        try:
+            participant = asyncio.run(_run())
+        except Exception as exc:
+            return {
+                "status": "failed",
+                "provider": self.provider_name,
+                "room_name": room,
+                "error": str(exc)[:1000],
+            }
+        return {
+            "status": "dialing",
+            "provider": self.provider_name,
+            "room_name": room,
+            "provider_ref": getattr(participant, "sip_call_id", None),
         }
 
 
@@ -146,8 +253,27 @@ def build_adapters(settings: Settings | None = None) -> Adapters:
     else:
         raise RuntimeError(f"Unknown ADAPTER_MODE={mode!r}")
 
+    voice_mode = (settings.voice_adapter_mode if settings else "mock").strip().lower()
+    if voice_mode == "mock":
+        voice: VoiceAdapter = MockVoice()
+    elif voice_mode == "livekit":
+        if settings is None:
+            raise RuntimeError("Settings are required for VOICE_ADAPTER_MODE=livekit")
+        voice = LiveKitVoice(
+            url=settings.livekit_url,
+            api_key=settings.livekit_api_key,
+            api_secret=settings.livekit_api_secret,
+            outbound_trunk_id=settings.livekit_outbound_trunk_id,
+            agent_name=settings.emergency_agent_name,
+            from_number=settings.telnyx_from_number,
+            ringing_timeout_seconds=settings.ringing_timeout_seconds,
+            max_call_duration_seconds=settings.max_call_duration_seconds,
+        )
+    else:
+        raise RuntimeError(f"Unknown VOICE_ADAPTER_MODE={voice_mode!r}")
+
     return Adapters(
         sms=sms,
-        voice=MockVoice(),
+        voice=voice,
         authority=MockAuthority(),
     )

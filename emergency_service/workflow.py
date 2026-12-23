@@ -331,6 +331,8 @@ def _dispatch_next_voice(
         attempt.contact_id for attempt in voice_attempts if attempt.contact_id is not None
     }
     message = build_alert_message(case)
+    flags = json.loads(case.flags_json or "{}")
+    medical = json.loads(case.medical_json or "{}")
     for contact in _contacts_in_order(session, case.id):
         if not contact.phone or contact.id in attempted_contact_ids:
             continue
@@ -343,12 +345,31 @@ def _dispatch_next_voice(
             status="dialing",
         )
         session.flush()
+        metadata = {
+            "eventId": case.id,
+            "attemptId": attempt.id,
+            "attemptNumber": len(voice_attempts) + 1,
+            "user": {"fullName": _contact_name(case)},
+            "emergency": {
+                "triggerSource": case.type,
+                "triggeredAt": case.created_at.isoformat() if case.created_at else None,
+                "locationDescription": _location_text(
+                    case, include_location=bool(flags.get("include_location", True))
+                ),
+            },
+            "medical": medical,
+            "contact": {
+                "fullName": contact.name,
+                "relationship": contact.relationship or "",
+            },
+        }
         try:
             result = adapters.voice.dispatch(
                 case_id=case.id,
                 attempt_id=attempt.id,
                 to=contact.phone,
                 message=message,
+                metadata=metadata,
             )
         except Exception as exc:
             attempt.status = "failed"
@@ -368,6 +389,20 @@ def _dispatch_next_voice(
             str(result["provider_ref"]) if result.get("provider_ref") else None
         )
         attempt.status = str(result.get("status") or "dialing")
+        if attempt.status == "failed":
+            attempt.error = str(result.get("error") or "voice dispatch failed")[:2000]
+            add_event(
+                session,
+                case_id=case.id,
+                event_type="voice.attempt_failed",
+                payload={
+                    "attempt_id": attempt.id,
+                    "contact_id": contact.id,
+                    "error": attempt.error,
+                },
+            )
+            session.flush()
+            continue
         case.status = CASE_STATUS_IN_PROGRESS
         add_event(
             session,

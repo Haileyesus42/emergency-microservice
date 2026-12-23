@@ -44,3 +44,8 @@ def test_mock_mode_uses_mock_adapters():
     adapters = build_adapters(Settings(adapter_mode="mock"))
     assert isinstance(adapters, Adapters)
     assert adapters.sms.provider_name == "mock-sms"
+
+
+def test_livekit_voice_requires_configuration():
+    with pytest.raises(RuntimeError):
+        build_adapters(Settings(voice_adapter_mode="livekit"))
