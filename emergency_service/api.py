@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 
-from .adapters import MockAdapters, build_adapters
+from .adapters import Adapters, build_adapters
 from .config import Settings
 from .db import init_db, make_engine, make_session_factory
 from .models import EmergencyCase
@@ -66,7 +66,7 @@ def create_app(
     *,
     settings: Settings,
     engine=None,
-    adapters: MockAdapters | None = None,
+    adapters: Adapters | None = None,
 ) -> FastAPI:
     if engine is None:
         engine = make_engine(settings)
@@ -81,7 +81,7 @@ def create_app(
     app.state.settings = settings
     app.state.engine = engine
     app.state.SessionLocal = make_session_factory(engine)
-    app.state.adapters = adapters or build_adapters()
+    app.state.adapters = adapters or build_adapters(settings)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

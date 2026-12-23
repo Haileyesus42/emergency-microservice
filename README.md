@@ -12,8 +12,8 @@ Concierge, Unity, and Umojee Vision.
 - This service owns an SOS **case**, its contact snapshots, attempt state,
   durable outbox work, and final outcome.
 - Digital notifications and voice dispatch are provider adapters. The MVP ships
-  with **mock adapters** so the workflow can be tested without calling real
-  phones or sending real messages.
+  with **mock adapters** by default. A real **Telnyx SMS** adapter is available
+  behind `ADAPTER_MODE=telnyx`.
 - The service is not publicly exposed. Node authenticates to it with an HMAC
   service signature.
 
@@ -30,8 +30,8 @@ Emergency API
              │
              ▼
 Durable outbox worker
-   ├─ WhatsApp / SMS / push / authority adapters (mock in MVP)
-   ├─ voice dispatch adapter (mock in MVP)
+   ├─ SMS adapter (Telnyx or mock)
+   ├─ voice / authority adapters (mock in MVP)
    └─ final state transitions
              │
              ▼
@@ -49,8 +49,10 @@ Emergency voice agent (future real LiveKit/Telnyx adapter)
 - **Service auth.** Node signs `service_id`, timestamp, method, path, body hash.
 - **Per-attempt callbacks.** Voice-agent callbacks use an attempt token derived
   from the attempt ID, not a global static bearer token.
-- **No medical details in SMS/WhatsApp.** Digital alerts contain traveler name,
-  alert type, optional location, and case ID.
+- **No medical details in SMS.** Digital alerts contain traveler name,
+  alert type, optional location, and case ID. Telnyx is the messaging/carrier
+  provider; WhatsApp is not included because it is a separate channel from
+  Telnyx SMS/voice and would require a separate provider integration.
 - **Location preference is respected.** `include_location=false` removes
   location from outbound message content.
 - **Final status is explicit.** Cases end as `human_reached`,
@@ -204,8 +206,6 @@ are required.
 
 ## MVP not included yet
 
-- real Twilio WhatsApp/SMS adapters,
-- real Africa's Talking SMS adapter,
 - real LiveKit/Telnyx SIP voice dispatch,
 - real emergency agent worker,
 - signature verification on provider webhooks,

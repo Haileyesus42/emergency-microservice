@@ -53,7 +53,6 @@ def test_create_case_enqueues_outbox(emergency_app):
             select(OutboxAction).where(OutboxAction.case_id == case_id)
         ).all()
         assert {action.action for action in actions} == {
-            "notify_whatsapp",
             "notify_sms",
             "dispatch_voice",
         }
@@ -70,7 +69,7 @@ def test_worker_sends_digital_and_starts_voice(emergency_app):
             adapters=build_adapters(),
             worker_id="test-worker",
         )
-        assert processed == 3
+        assert processed == 2
         case = session.get(EmergencyCase, case_id)
         assert case is not None
         assert case.status == "in_progress"
@@ -78,8 +77,7 @@ def test_worker_sends_digital_and_starts_voice(emergency_app):
             select(EmergencyAttempt).where(EmergencyAttempt.case_id == case_id)
         ).all()
         by_channel = {attempt.channel: attempt for attempt in attempts}
-        assert set(by_channel) == {"whatsapp", "sms", "voice"}
-        assert by_channel["whatsapp"].status == "sent"
+        assert set(by_channel) == {"sms", "voice"}
         assert by_channel["sms"].status == "sent"
         assert by_channel["voice"].status == "dialing"
 

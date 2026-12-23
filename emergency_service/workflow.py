@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import outbox
-from .adapters import MockAdapters
+from .adapters import Adapters
 from .config import Settings
 from .models import (
     EmergencyAttempt,
@@ -153,7 +153,6 @@ def create_case(
     session.flush()
 
     if payload.notify_contacts:
-        outbox.enqueue(session, case_id=case.id, action="notify_whatsapp")
         outbox.enqueue(session, case_id=case.id, action="notify_sms")
         if payload.voice_dispatch and any(contact.phone for contact in contacts):
             outbox.enqueue(session, case_id=case.id, action="dispatch_voice")
@@ -268,17 +267,16 @@ def _add_attempt(
     return attempt
 
 
-def _send_digital(
+def _send_sms(
     session: Session,
     *,
     case: EmergencyCase,
-    adapters: MockAdapters,
-    channel: str,
+    adapters: Adapters,
 ) -> None:
     if case.status == "cancelled":
         return
     message = build_alert_message(case)
-    adapter = adapters.whatsapp if channel == "whatsapp" else adapters.sms
+    adapter = adapters.sms
     for contact in _contacts_in_order(session, case.id):
         if not contact.phone:
             continue
@@ -294,7 +292,7 @@ def _send_digital(
             session,
             case=case,
             contact=contact,
-            channel=channel,
+            channel="sms",
             provider=str(result.get("provider") or getattr(adapter, "provider_name", "unknown")),
             status=str(result.get("status") or "unknown"),
             provider_ref=str(result["provider_ref"]) if result.get("provider_ref") else None,
@@ -305,7 +303,7 @@ def _send_digital(
     add_event(
         session,
         case_id=case.id,
-        event_type=f"{channel}.processed",
+        event_type="sms.processed",
         payload={"contacts": len(_contacts_in_order(session, case.id))},
     )
 
@@ -314,7 +312,7 @@ def _dispatch_next_voice(
     session: Session,
     *,
     case: EmergencyCase,
-    adapters: MockAdapters,
+    adapters: Adapters,
 ) -> None:
     if case.status in FINAL_CASE_STATUSES:
         return
@@ -442,14 +440,12 @@ def _process_action(
     action: outbox.OutboxAction,
     case: EmergencyCase,
     settings: Settings,
-    adapters: MockAdapters,
+    adapters: Adapters,
 ) -> None:
     if case.status == "cancelled":
         return
-    if action.action == "notify_whatsapp":
-        _send_digital(session, case=case, adapters=adapters, channel="whatsapp")
-    elif action.action == "notify_sms":
-        _send_digital(session, case=case, adapters=adapters, channel="sms")
+    if action.action == "notify_sms":
+        _send_sms(session, case=case, adapters=adapters)
     elif action.action == "dispatch_voice":
         _dispatch_next_voice(session, case=case, adapters=adapters)
     elif action.action == "notify_authorities":
@@ -488,7 +484,7 @@ def process_pending(
     session: Session,
     *,
     settings: Settings,
-    adapters: MockAdapters,
+    adapters: Adapters,
     worker_id: str,
     limit: int = 10,
 ) -> int:

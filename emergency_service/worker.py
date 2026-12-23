@@ -24,7 +24,7 @@ def run(settings: Settings, *, once: bool = False) -> None:
     if settings.auto_create_tables:
         init_db(engine)
     session_factory = make_session_factory(engine)
-    adapters = build_adapters()
+    adapters = build_adapters(settings)
     worker_id = settings.worker_id or f"worker-{uuid.uuid4().hex[:8]}"
     logger.info("Starting emergency outbox worker id=%s", worker_id)
 

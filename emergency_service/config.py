@@ -25,6 +25,11 @@ class Settings(BaseSettings):
 
     agent_callback_secret: str = ""
 
+    # MVP defaults to mocks. Use "telnyx" for the real SMS adapter.
+    adapter_mode: str = "mock"
+    telnyx_api_key: str = ""
+    telnyx_from_number: str = ""
+
     max_contacts: int = 10
     outbox_max_attempts: int = 5
     outbox_lease_seconds: int = 60
