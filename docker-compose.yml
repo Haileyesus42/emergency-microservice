@@ -23,9 +23,9 @@ services:
       DATABASE_URL: postgresql+psycopg://emergency:emergency@db:5432/emergency
       AUTO_CREATE_TABLES: "true"
       SERVICE_ID: umojee-node
-      SERVICE_SECRET: ${SERVICE_SECRET:-dev-service-secret}
+      SERVICE_SECRET: ${SERVICE_SECRET:?SERVICE_SECRET must be set}
       SERVICE_AUTH_REQUIRED: "true"
-      AGENT_CALLBACK_SECRET: ${AGENT_CALLBACK_SECRET:-dev-agent-secret}
+      AGENT_CALLBACK_SECRET: ${AGENT_CALLBACK_SECRET:?AGENT_CALLBACK_SECRET must be set}
       MAX_CONTACTS: "10"
       OUTBOX_MAX_ATTEMPTS: "5"
       OUTBOX_LEASE_SECONDS: "60"
@@ -45,9 +45,9 @@ services:
       DATABASE_URL: postgresql+psycopg://emergency:emergency@db:5432/emergency
       AUTO_CREATE_TABLES: "true"
       SERVICE_ID: umojee-node
-      SERVICE_SECRET: ${SERVICE_SECRET:-dev-service-secret}
+      SERVICE_SECRET: ${SERVICE_SECRET:?SERVICE_SECRET must be set}
       SERVICE_AUTH_REQUIRED: "true"
-      AGENT_CALLBACK_SECRET: ${AGENT_CALLBACK_SECRET:-dev-agent-secret}
+      AGENT_CALLBACK_SECRET: ${AGENT_CALLBACK_SECRET:?AGENT_CALLBACK_SECRET must be set}
       MAX_CONTACTS: "10"
       OUTBOX_MAX_ATTEMPTS: "5"
       OUTBOX_LEASE_SECONDS: "60"
