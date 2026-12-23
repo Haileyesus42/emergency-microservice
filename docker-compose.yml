@@ -1,0 +1,61 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: emergency
+      POSTGRES_USER: emergency
+      POSTGRES_PASSWORD: emergency
+    ports:
+      - "55432:5432"
+    volumes:
+      - emergency-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U emergency -d emergency"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+psycopg://emergency:emergency@db:5432/emergency
+      AUTO_CREATE_TABLES: "true"
+      SERVICE_ID: umojee-node
+      SERVICE_SECRET: ${SERVICE_SECRET:-dev-service-secret}
+      SERVICE_AUTH_REQUIRED: "true"
+      AGENT_CALLBACK_SECRET: ${AGENT_CALLBACK_SECRET:-dev-agent-secret}
+      MAX_CONTACTS: "10"
+      OUTBOX_MAX_ATTEMPTS: "5"
+      OUTBOX_LEASE_SECONDS: "60"
+      OUTBOX_POLL_SECONDS: "1.0"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "-m", "emergency_service.worker"]
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+psycopg://emergency:emergency@db:5432/emergency
+      AUTO_CREATE_TABLES: "true"
+      SERVICE_ID: umojee-node
+      SERVICE_SECRET: ${SERVICE_SECRET:-dev-service-secret}
+      SERVICE_AUTH_REQUIRED: "true"
+      AGENT_CALLBACK_SECRET: ${AGENT_CALLBACK_SECRET:-dev-agent-secret}
+      MAX_CONTACTS: "10"
+      OUTBOX_MAX_ATTEMPTS: "5"
+      OUTBOX_LEASE_SECONDS: "60"
+      OUTBOX_POLL_SECONDS: "1.0"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  emergency-postgres-data:
