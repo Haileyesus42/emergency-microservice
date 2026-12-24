@@ -1,19 +1,22 @@
-# Smart-Glass SOS Scene Context Architecture
+# Smart-Glass Scene Context for App-Triggered SOS
 
 **Status:** proposed design — not implemented yet  
 **Service:** `emergency-microservice`  
-**Related services:** Node public edge, Umojee Vision, MinIO/S3, LiveKit, Groq, Twilio/WhatsApp
+**Related services:** Node public edge, Umojee mobile app, Umojee Vision, MinIO/S3, LiveKit, Groq, Twilio/WhatsApp
 
 ## 1. Goal
 
-When an SOS is triggered from smart glasses:
+When an SOS is triggered from the **Umojee mobile app**:
 
 1. the emergency case and call dispatch start immediately;
-2. the glasses upload the last **5 seconds** of captured frames;
-3. **Umojee Vision** analyzes **3 selected keyframes** with Groq vision;
-4. the resulting scene context is attached to the emergency case;
-5. the original user/contact/medical data comes from **Node**, not Vision;
-6. the flow is asynchronous and never blocks the SOS call.
+2. the mobile app requests the last **5 seconds** of buffered frames from the smart glasses;
+3. the mobile app uploads **3 selected keyframes**;
+4. **Umojee Vision** analyzes those keyframes with Groq vision;
+5. the resulting scene context is attached to the emergency case;
+6. the original user/contact/medical data comes from **Node**, not Vision;
+7. the flow is asynchronous and never blocks the SOS call.
+
+The smart glasses are a capture device only. They do not initiate the SOS case.
 
 ## 2. Non-goals for this phase
 
@@ -21,6 +24,7 @@ When an SOS is triggered from smart glasses:
 - No full 5-frame-per-request Groq call on the standard model.
 - No raw frames stored in the Emergency database.
 - No navigation/HUD in this flow.
+- No SOS initiation from the smart glasses; the mobile app is the trigger.
 - No automatic WhatsApp sharing to every contact.
 - No Vision-owned user/contact/medical data.
 - No shared database between Emergency and Vision.
@@ -28,35 +32,52 @@ When an SOS is triggered from smart glasses:
 ## 3. Architecture
 
 ```text
-Smart glasses / phone companion
+Umojee mobile app
         │
-        │ 1. SOS trigger
+        │ 1. SOS trigger (app is the trigger; glasses are not)
         ▼
 Node public edge
-  - authenticates user/device
+  - authenticates user/app
   - creates emergency case with user info
-  - starts dispatch immediately
+  - starts call dispatch immediately
         │
         ├──> Emergency API ──> PostgreSQL (case, outbox)
         │
-        │ 2. upload last 5 seconds of frames
-        ├──> MinIO/S3 (private bucket)
+        │ 2. returns case_id + media upload intents
+        ▼
+Umojee mobile app
+        │
+        │ 3. requests last 5 seconds of buffered frames from glasses
+        ▼
+Smart glasses (ring buffer)
+        │
+        │ 4. returns selected frames to the app
+        ▼
+Umojee mobile app
+        │
+        │ 5. uploads 3 keyframes to MinIO via presigned URL
+        ▼
+MinIO/S3 (private bucket)
         │         emergency/{case_id}/{capture_id}/frame-*.jpg
         │
-        │ 3. request scene analysis
+        │ 6. app notifies Node upload complete
+        ▼
+Node public edge
+        │
+        │ 7. requests scene analysis from Vision
         └──> Umojee Vision
-                 │ 4. fetch 3 keyframes from MinIO via short-lived signed URLs
-                 │ 5. send 3 images to Groq vision
-                 │ 6. validate structured result
+                 │ 8. fetch 3 keyframes from MinIO via short-lived signed URLs
+                 │ 9. send 3 images to Groq vision
+                 │ 10. validate structured result
                  ▼
              scene context
                  │
         Node <───┘
-        │ 7. attach scene context to case
+        │ 11. attaches scene context to case
         ▼
 Emergency API
   - stores media references + scene context
-  - does not wait for Vision before dispatch
+  - dispatch may already be in progress
         │
         ▼
 Agent / case status / authorized contact sharing
@@ -66,8 +87,9 @@ Agent / case status / authorized contact sharing
 
 | Component | Owns | Must not own |
 |---|---|---|
-| **Smart glasses / phone** | capture ring buffer, device status, upload | user database, service secrets, emergency decisions |
-| **Node public edge** | authentication, user/contacts/consent, case creation, media metadata, Vision orchestration, WhatsApp sharing | raw frame storage, vision inference |
+| **Umojee mobile app** | SOS trigger, requesting frames from glasses, uploading frames, user-facing status | emergency case ownership, service secrets, Vision inference |
+| **Smart glasses** | capture ring buffer, device status, delivering frames to the app | SOS trigger, user database, service secrets, emergency decisions |
+| **Node public edge** | authentication, user/contacts/consent, case creation, media upload intents, Vision orchestration, WhatsApp sharing | raw frame storage, vision inference |
 | **Emergency microservice** | case state, user snapshot, outbox, attempts, media/scene references, final status | image bytes, Groq calls, user login |
 | **Umojee Vision** | frame ingestion for analysis, Groq prompt/model call, structured scene analysis | user/contact/medical records, emergency case state |
 | **MinIO/S3** | encrypted frame bytes, bucket lifecycle | authorization decisions, user data |
@@ -86,6 +108,10 @@ Do not let Vision:
 
 Node sends user info to Emergency. Vision returns only **scene context** and media references. Emergency stores that context as optional enrichment.
 
+### Decision: mobile app triggers SOS; glasses only capture
+
+The SOS trigger belongs to the mobile app's existing SOS mechanisms. The glasses do not decide to create a case. After the app triggers SOS, it asks the glasses for the buffered 5 seconds while Node creates the case and starts dispatch.
+
 ## 5. Frame strategy
 
 Groq's standard vision model currently accepts **3 images per request**. The capture protocol must respect that.
@@ -94,7 +120,8 @@ Groq's standard vision model currently accepts **3 images per request**. The cap
 
 - Keep a rolling in-memory buffer on the glasses for **5 seconds**.
 - Suggested capture rate: **1–2 FPS**.
-- On SOS, select **3 keyframes**:
+- On SOS, the mobile app requests the last 5 seconds; the glasses return the buffer.
+- Select **3 keyframes**:
   - frame at or near `t = 0s`,
   - frame at or near `t = 2.5s`,
   - frame at or near `t = 5s`.
@@ -139,13 +166,14 @@ emergency/{case_id}/{capture_id}/frame-003.jpg
 
 ### Flow
 
-1. Node creates the case with the Emergency API.
-2. Node requests presigned upload URLs for the selected frames.
-3. The glasses/phone uploads directly to MinIO/S3.
-4. Node stores media metadata.
-5. Node creates short-lived presigned read URLs for Vision.
-6. Vision fetches the three images, then sends them to Groq (as image input or base64).
-7. Node records the media references in the Emergency case.
+1. The mobile app triggers SOS and Node creates the case with the Emergency API.
+2. Node returns `case_id` and presigned upload intents for the selected frames.
+3. The mobile app asks the glasses for the buffered 5 seconds over the wearable SDK/companion connection.
+4. The mobile app uploads 3 selected keyframes directly to MinIO/S3.
+5. Node stores media metadata.
+6. Node creates short-lived presigned read URLs for Vision.
+7. Vision fetches the three images, then sends them to Groq (as image input or base64).
+8. Node records the media references in the Emergency case.
 
 ### Media metadata
 
@@ -339,8 +367,8 @@ Alerts:
 
 ### Phase 3 — Node orchestration
 
-- Create SOS case first.
-- Issue media upload URLs and upload 3 keyframes.
+- Create SOS case first from the mobile app trigger.
+- Issue media upload URLs; the app requests frames from glasses and uploads 3 keyframes.
 - Call Vision with a bounded timeout.
 - Attach scene context to Emergency.
 - Add feature flag, circuit breaker, metrics, and fallback.
@@ -348,7 +376,7 @@ Alerts:
 
 ### Phase 4 — Device and staging
 
-- Mock glasses capture 5 seconds and select 3 frames.
+- Mobile app initiates SOS, requests 5 seconds from mock glasses, and selects 3 frames.
 - Validate with real glasses/companion upload.
 - Test Groq latency/accuracy with labeled sample scenes.
 - Verify privacy/consent, retention, and access logs.
@@ -373,7 +401,8 @@ Alerts:
 
 ## 14. Acceptance criteria
 
-- SOS call starts without waiting for media or Vision.
+- SOS call starts from the mobile app without waiting for media or Vision.
+- The glasses do not initiate SOS.
 - 5-second capture produces up to 3 keyframes and uploads successfully.
 - Groq analysis uses at most 3 images and returns valid structured context.
 - Node stores media metadata and attaches context to the correct case.
