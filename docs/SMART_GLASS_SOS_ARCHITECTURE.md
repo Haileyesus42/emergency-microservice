@@ -1,6 +1,6 @@
 # Smart-Glass Scene Context for App-Triggered SOS
 
-**Status:** proposed design — Emergency media/scene API and Vision Groq emergency endpoint implemented; Node and device phases pending  
+**Status:** proposed design — Emergency media/scene API, Vision Groq endpoint, and Node orchestration behind a feature flag implemented; mobile-app/device integration and production cutover pending  
 **Service:** `emergency-microservice`  
 **Related services:** Node public edge, Umojee mobile app, Umojee Vision, MinIO/S3, LiveKit, Groq, Twilio/WhatsApp
 
@@ -367,12 +367,12 @@ Alerts:
 
 ### Phase 3 — Node orchestration
 
-- Create SOS case first from the mobile app trigger.
-- Issue media upload URLs; the app requests frames from glasses and uploads 3 keyframes.
-- Call Vision with a bounded timeout.
-- Attach scene context to Emergency.
-- Add feature flag, circuit breaker, metrics, and fallback.
-- Ensure SOS dispatch never awaits Vision.
+- [x] Add feature-flagged Node client/orchestration modules and tests.
+- [x] Add `POST /api/v1/emergency/sos`, `/cases/:caseId/scene-analysis`, and status endpoints.
+- [x] Create SOS case first; issue 3 upload intents; validate media; call Vision; attach scene context.
+- [x] Ensure SOS dispatch never awaits Vision; media/upload errors never reject the SOS case.
+- [ ] Mobile-app integration to call the new endpoints and request 5 seconds from glasses.
+- [ ] Production feature-flag rollout and metrics/circuit-breaker wiring.
 
 ### Phase 4 — Device and staging
 
