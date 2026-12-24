@@ -18,13 +18,21 @@ from .schemas import (
     CaseAccepted,
     CaseCreate,
     CaseStatusView,
+    MediaReferenceIn,
+    MediaReferenceView,
+    SceneContextIn,
+    SceneContextView,
 )
 from .security import verify_attempt_token, verify_service_request
 from .workflow import (
     build_case_status,
+    build_media_view,
+    build_scene_context_view,
     cancel_case,
     create_case,
     record_amd_result,
+    record_media_reference,
+    record_scene_context,
 )
 
 
@@ -133,6 +141,46 @@ def create_app(
         if case is None:
             raise HTTPException(status_code=404, detail="Emergency case not found")
         return build_case_status(db, case)
+
+    @app.post(
+        "/api/v1/emergency/cases/{case_id}/media",
+        response_model=MediaReferenceView,
+        dependencies=[Depends(require_service)],
+    )
+    def add_case_media(
+        case_id: str,
+        payload: MediaReferenceIn,
+        db=Depends(get_db),
+    ) -> MediaReferenceView:
+        try:
+            media = record_media_reference(db, case_id=case_id, payload=payload)
+        except LookupError as exc:
+            db.rollback()
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return build_media_view(media)
+
+    @app.post(
+        "/api/v1/emergency/cases/{case_id}/scene-context",
+        response_model=SceneContextView,
+        dependencies=[Depends(require_service)],
+    )
+    def add_case_scene_context(
+        case_id: str,
+        payload: SceneContextIn,
+        db=Depends(get_db),
+    ) -> SceneContextView:
+        try:
+            context = record_scene_context(db, case_id=case_id, payload=payload)
+        except LookupError as exc:
+            db.rollback()
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return build_scene_context_view(context)
 
     @app.post(
         "/api/v1/emergency/cases/{case_id}/cancel",

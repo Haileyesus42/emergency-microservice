@@ -17,11 +17,17 @@ from .models import (
     EmergencyCase,
     EmergencyContact,
     EmergencyEvent,
+    EmergencyMedia,
+    EmergencySceneContext,
 )
 from .schemas import (
     AttemptView,
     CaseCreate,
     CaseStatusView,
+    MediaReferenceIn,
+    MediaReferenceView,
+    SceneContextIn,
+    SceneContextView,
 )
 from .utils import new_id, utcnow
 
@@ -164,6 +170,171 @@ def create_case(
     return case, False
 
 
+def record_media_reference(
+    session: Session,
+    *,
+    case_id: str,
+    payload: MediaReferenceIn,
+) -> EmergencyMedia:
+    case = session.get(EmergencyCase, case_id)
+    if case is None:
+        raise LookupError("Emergency case not found")
+    existing = session.get(EmergencyMedia, payload.media_id)
+    if existing is not None:
+        if existing.case_id != case_id:
+            raise ValueError("media_id already belongs to another case")
+        return existing
+
+    media = EmergencyMedia(
+        id=payload.media_id,
+        case_id=case_id,
+        capture_id=payload.capture_id,
+        object_key=payload.object_key,
+        kind=payload.kind,
+        content_type=payload.content_type,
+        size_bytes=payload.size_bytes,
+        captured_at=payload.captured_at,
+        width=payload.width,
+        height=payload.height,
+    )
+    session.add(media)
+    add_event(
+        session,
+        case_id=case_id,
+        event_type="media.recorded",
+        payload={
+            "media_id": media.id,
+            "capture_id": media.capture_id,
+            "object_key": media.object_key,
+            "kind": media.kind,
+        },
+    )
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing = session.get(EmergencyMedia, payload.media_id)
+        if existing is None:
+            raise
+    return media
+
+
+def record_scene_context(
+    session: Session,
+    *,
+    case_id: str,
+    payload: SceneContextIn,
+) -> EmergencySceneContext:
+    case = session.get(EmergencyCase, case_id)
+    if case is None:
+        raise LookupError("Emergency case not found")
+
+    existing = session.scalar(
+        select(EmergencySceneContext).where(
+            EmergencySceneContext.case_id == case_id,
+            EmergencySceneContext.capture_id == payload.capture_id,
+        )
+    )
+    if existing is not None:
+        return existing
+
+    media_ids = list(dict.fromkeys(payload.frame_media_ids))
+    if media_ids:
+        found = set(
+            session.scalars(
+                select(EmergencyMedia.id).where(
+                    EmergencyMedia.case_id == case_id,
+                    EmergencyMedia.id.in_(media_ids),
+                )
+            ).all()
+        )
+        missing = sorted(set(media_ids) - found)
+        if missing:
+            raise ValueError(f"Unknown media reference(s) for this case: {', '.join(missing)}")
+
+    context = EmergencySceneContext(
+        id=new_id("scene"),
+        case_id=case_id,
+        capture_id=payload.capture_id,
+        status=payload.status,
+        provider=payload.provider,
+        model=payload.model,
+        summary=payload.summary,
+        hazards_json=json.dumps(payload.hazards, default=str),
+        people_count=payload.people_count,
+        environment=payload.environment,
+        confidence=payload.confidence,
+        needs_human_review=payload.needs_human_review,
+        frame_media_ids_json=json.dumps(media_ids, default=str),
+        analyzed_at=payload.analyzed_at,
+    )
+    session.add(context)
+    add_event(
+        session,
+        case_id=case_id,
+        event_type="scene_context.recorded",
+        payload={
+            "scene_context_id": context.id,
+            "capture_id": context.capture_id,
+            "status": context.status,
+            "provider": context.provider,
+            "model": context.model,
+            "confidence": context.confidence,
+        },
+    )
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing = session.scalar(
+            select(EmergencySceneContext).where(
+                EmergencySceneContext.case_id == case_id,
+                EmergencySceneContext.capture_id == payload.capture_id,
+            )
+        )
+        if existing is None:
+            raise
+        return existing
+    return context
+
+
+def build_media_view(media: EmergencyMedia) -> MediaReferenceView:
+    return MediaReferenceView(
+        media_id=media.id,
+        case_id=media.case_id,
+        capture_id=media.capture_id,
+        object_key=media.object_key,
+        kind=media.kind,
+        content_type=media.content_type,
+        size_bytes=media.size_bytes,
+        captured_at=media.captured_at,
+        width=media.width,
+        height=media.height,
+        created_at=media.created_at,
+    )
+
+
+def build_scene_context_view(context: EmergencySceneContext) -> SceneContextView:
+    return SceneContextView(
+        scene_context_id=context.id,
+        case_id=context.case_id,
+        capture_id=context.capture_id,
+        status=context.status,
+        provider=context.provider,
+        model=context.model,
+        summary=context.summary,
+        hazards=json.loads(context.hazards_json or "[]"),
+        people_count=context.people_count,
+        environment=context.environment,
+        confidence=context.confidence,
+        needs_human_review=context.needs_human_review,
+        frame_media_ids=json.loads(context.frame_media_ids_json or "[]"),
+        analyzed_at=context.analyzed_at,
+        created_at=context.created_at,
+        updated_at=context.updated_at,
+    )
+
+
 def build_case_status(session: Session, case: EmergencyCase) -> CaseStatusView:
     attempts = list(
         session.scalars(
@@ -179,6 +350,19 @@ def build_case_status(session: Session, case: EmergencyCase) -> CaseStatusView:
             )
         )
         or 0
+    )
+    media = list(
+        session.scalars(
+            select(EmergencyMedia)
+            .where(EmergencyMedia.case_id == case.id)
+            .order_by(EmergencyMedia.captured_at.asc(), EmergencyMedia.created_at.asc())
+        ).all()
+    )
+    scene_context = session.scalar(
+        select(EmergencySceneContext)
+        .where(EmergencySceneContext.case_id == case.id)
+        .order_by(EmergencySceneContext.created_at.desc(), EmergencySceneContext.id.desc())
+        .limit(1)
     )
     return CaseStatusView(
         case_id=case.id,
@@ -204,6 +388,8 @@ def build_case_status(session: Session, case: EmergencyCase) -> CaseStatusView:
             )
             for attempt in attempts
         ],
+        media=[build_media_view(item) for item in media],
+        scene_context=build_scene_context_view(scene_context) if scene_context else None,
     )
 
 

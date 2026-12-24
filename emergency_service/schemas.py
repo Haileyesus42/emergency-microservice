@@ -66,6 +66,45 @@ class AttemptView(BaseModel):
     updated_at: datetime
 
 
+class MediaReferenceIn(BaseModel):
+    media_id: str = Field(min_length=1, max_length=64)
+    capture_id: str = Field(min_length=1, max_length=64)
+    object_key: str = Field(min_length=1, max_length=1024)
+    kind: str = Field(default="frame", max_length=32)
+    content_type: str = Field(min_length=1, max_length=128)
+    size_bytes: int = Field(ge=0)
+    captured_at: datetime
+    width: int | None = Field(default=None, ge=1)
+    height: int | None = Field(default=None, ge=1)
+
+
+class MediaReferenceView(MediaReferenceIn):
+    case_id: str
+    created_at: datetime
+
+
+class SceneContextIn(BaseModel):
+    capture_id: str = Field(min_length=1, max_length=64)
+    status: str = Field(default="completed", max_length=32)
+    provider: str = Field(default="unknown", max_length=64)
+    model: str | None = Field(default=None, max_length=128)
+    summary: str = Field(default="", max_length=5000)
+    hazards: list[str] = Field(default_factory=list)
+    people_count: int | None = Field(default=None, ge=0)
+    environment: str | None = Field(default=None, max_length=128)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    needs_human_review: bool = True
+    frame_media_ids: list[str] = Field(default_factory=list)
+    analyzed_at: datetime | None = None
+
+
+class SceneContextView(SceneContextIn):
+    scene_context_id: str
+    case_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class CaseStatusView(BaseModel):
     case_id: str
     user_id: str
@@ -76,6 +115,8 @@ class CaseStatusView(BaseModel):
     finalized_at: datetime | None
     contact_count: int
     attempts: list[AttemptView]
+    media: list[MediaReferenceView] = Field(default_factory=list)
+    scene_context: SceneContextView | None = None
 
 
 class CancelResponse(BaseModel):

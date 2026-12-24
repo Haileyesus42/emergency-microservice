@@ -1,6 +1,6 @@
 # Smart-Glass Scene Context for App-Triggered SOS
 
-**Status:** proposed design — not implemented yet  
+**Status:** proposed design — Emergency media/scene data model and API implemented; Vision, Node, and device phases pending  
 **Service:** `emergency-microservice`  
 **Related services:** Node public edge, Umojee mobile app, Umojee Vision, MinIO/S3, LiveKit, Groq, Twilio/WhatsApp
 
@@ -353,9 +353,9 @@ Alerts:
 
 ### Phase 1 — Contracts and data
 
-- Freeze the Node→Vision and Node→Emergency scene-context contracts.
-- Add Emergency media/scene tables, migration, endpoints, and tests.
-- Add a strict Vision `scene_context` response schema.
+- [ ] Freeze the Node→Vision and Node→Emergency scene-context contracts.
+- [x] Add Emergency media/scene tables, migration, endpoints, and tests.
+- [ ] Add a strict Vision `scene_context` response schema.
 
 ### Phase 2 — Vision/Groq
 

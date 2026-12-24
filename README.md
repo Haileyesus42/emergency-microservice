@@ -138,8 +138,66 @@ Response: `202 Accepted`.
 GET /api/v1/emergency/cases/{case_id}
 ```
 
-Returns case state, attempts, and timestamps. It never returns medical details
-or call transcripts.
+Returns case state, attempts, media references, the latest optional scene
+context, and timestamps. It never returns medical details or call transcripts.
+
+### Add media reference
+
+```http
+POST /api/v1/emergency/cases/{case_id}/media
+Content-Type: application/json
+```
+
+Stores a reference to a frame in object storage. Raw image bytes are never sent
+to this service.
+
+```json
+{
+  "media_id": "media_...",
+  "capture_id": "cap_...",
+  "object_key": "emergency/emg_.../cap_.../frame-001.jpg",
+  "kind": "frame",
+  "content_type": "image/jpeg",
+  "size_bytes": 84231,
+  "captured_at": "2026-12-24T18:00:00Z",
+  "width": 640,
+  "height": 480
+}
+```
+
+The media ID is idempotent for the case.
+
+### Add scene context
+
+```http
+POST /api/v1/emergency/cases/{case_id}/scene-context
+Content-Type: application/json
+```
+
+Attaches Vision's structured, optional scene analysis. The `capture_id` is the
+idempotency key. `frame_media_ids` must reference media already stored for the
+case.
+
+```json
+{
+  "capture_id": "cap_...",
+  "status": "completed",
+  "provider": "groq",
+  "model": "qwen/qwen3.8-27b",
+  "summary": "A person is on the ground near a road.",
+  "hazards": ["person_down"],
+  "people_count": 1,
+  "environment": "outdoor_road",
+  "confidence": 0.72,
+  "needs_human_review": true,
+  "frame_media_ids": ["media_..."],
+  "analyzed_at": "2026-12-24T18:00:06Z"
+}
+```
+
+This is optional enrichment. SOS dispatch never waits for it. The design is
+documented in
+[docs/SMART_GLASS_SOS_ARCHITECTURE.md](docs/SMART_GLASS_SOS_ARCHITECTURE.md).
 
 ### Cancel
 
@@ -261,6 +319,8 @@ testing endpoint, not a production emergency carrier.
 ## MVP not included yet
 
 - real-provider end-to-end verification (Telnyx SMS, LiveKit/Telnyx SIP, Groq),
+- Node/mobile-app media capture and Vision orchestration integration,
+- Vision Groq endpoint and service authentication,
 - signature verification on provider webhooks / SMS delivery receipts,
 - field-level encryption / KMS,
 - retention and audit export,

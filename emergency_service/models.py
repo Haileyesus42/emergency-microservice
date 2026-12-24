@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .utils import utcnow
@@ -121,4 +121,60 @@ class EmergencyEvent(Base):
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+class EmergencyMedia(Base):
+    __tablename__ = "emergency_media"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    case_id: Mapped[str] = mapped_column(
+        ForeignKey("emergency_cases.id", ondelete="CASCADE"), index=True
+    )
+    capture_id: Mapped[str] = mapped_column(String(64), index=True)
+    object_key: Mapped[str] = mapped_column(String(1024))
+    kind: Mapped[str] = mapped_column(String(32), default="frame")
+    content_type: Mapped[str] = mapped_column(String(128))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("object_key", name="uq_emergency_media_object_key"),
+        Index("ix_emergency_media_case_capture", "case_id", "capture_id"),
+    )
+
+
+class EmergencySceneContext(Base):
+    __tablename__ = "emergency_scene_context"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    case_id: Mapped[str] = mapped_column(
+        ForeignKey("emergency_cases.id", ondelete="CASCADE"), index=True
+    )
+    capture_id: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), default="completed")
+    provider: Mapped[str] = mapped_column(String(64), default="unknown")
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    hazards_json: Mapped[str] = mapped_column(Text, default="[]")
+    people_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    environment: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    needs_human_review: Mapped[bool] = mapped_column(Boolean, default=True)
+    frame_media_ids_json: Mapped[str] = mapped_column(Text, default="[]")
+    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("case_id", "capture_id", name="uq_scene_case_capture"),
+        Index("ix_emergency_scene_context_case_created", "case_id", "created_at"),
     )
