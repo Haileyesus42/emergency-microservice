@@ -125,6 +125,38 @@ class MockVoice:
         }
 
 
+def resolve_sip_destination(
+    to: str,
+    *,
+    default_trunk_id: str,
+    linphone_trunk_id: str,
+    linphone_sip_domain: str,
+    from_number: str | None,
+) -> tuple[str, str, str | None]:
+    """Resolve a PSTN number or free-Linphone SIP URI to a trunk and SIP user.
+
+    LiveKit's sip_call_to field accepts a phone number or SIP user, not a full
+    SIP URI. For a configured free-Linphone domain, strip the URI to the SIP
+    user and use the dedicated outbound trunk. Other SIP domains are rejected.
+    """
+    if not to.lower().startswith("sip:"):
+        return default_trunk_id, to, from_number
+    target = to[4:]
+    if "@" not in target:
+        raise RuntimeError("SIP contact must include a domain, e.g. sip:user@sip.linphone.org")
+    user, domain = target.split("@", 1)
+    if domain.lower() != linphone_sip_domain.lower():
+        raise RuntimeError(
+            f"SIP contact domain {domain!r} does not match the configured "
+            f"free-SIP route {linphone_sip_domain!r}"
+        )
+    if not linphone_trunk_id:
+        raise RuntimeError(
+            "LIVEKIT_LINPHONE_OUTBOUND_TRUNK_ID is required for free-Linphone SIP contacts"
+        )
+    return linphone_trunk_id, user, None
+
+
 class LiveKitVoice:
     """Dispatch an emergency agent and place an outbound SIP call via Telnyx.
 
@@ -143,6 +175,8 @@ class LiveKitVoice:
         outbound_trunk_id: str,
         agent_name: str,
         from_number: str = "",
+        linphone_trunk_id: str = "",
+        linphone_sip_domain: str = "sip.linphone.org",
         ringing_timeout_seconds: int = 30,
         max_call_duration_seconds: int = 600,
     ) -> None:
@@ -160,6 +194,8 @@ class LiveKitVoice:
         self._api_key = api_key
         self._api_secret = api_secret
         self._outbound_trunk_id = outbound_trunk_id
+        self._linphone_trunk_id = linphone_trunk_id
+        self._linphone_sip_domain = linphone_sip_domain
         self._agent_name = agent_name
         self._from_number = from_number
         self._ringing_timeout_seconds = ringing_timeout_seconds
@@ -175,6 +211,13 @@ class LiveKitVoice:
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         room = f"emergency-{case_id}-{attempt_id[-8:]}"
+        sip_trunk_id, sip_call_to, sip_number = resolve_sip_destination(
+            to,
+            default_trunk_id=self._outbound_trunk_id,
+            linphone_trunk_id=self._linphone_trunk_id,
+            linphone_sip_domain=self._linphone_sip_domain,
+            from_number=self._from_number,
+        )
         payload = dict(metadata or {})
         payload.setdefault("eventId", case_id)
         payload.setdefault("attemptId", attempt_id)
@@ -191,16 +234,16 @@ class LiveKitVoice:
                 )
                 request = self._api.CreateSIPParticipantRequest(
                     room_name=room,
-                    sip_trunk_id=self._outbound_trunk_id,
-                    sip_call_to=to,
+                    sip_trunk_id=sip_trunk_id,
+                    sip_call_to=sip_call_to,
                     participant_identity=f"contact-{attempt_id[-8:]}",
                     participant_name="Emergency contact",
                     wait_until_answered=True,
                 )
                 request.ringing_timeout.FromSeconds(self._ringing_timeout_seconds)
                 request.max_call_duration.FromSeconds(self._max_call_duration_seconds)
-                if self._from_number:
-                    request.sip_number = self._from_number
+                if sip_number:
+                    request.sip_number = sip_number
                 return await client.sip.create_sip_participant(request)
             except Exception:
                 try:
@@ -264,6 +307,8 @@ def build_adapters(settings: Settings | None = None) -> Adapters:
             api_key=settings.livekit_api_key,
             api_secret=settings.livekit_api_secret,
             outbound_trunk_id=settings.livekit_outbound_trunk_id,
+            linphone_trunk_id=settings.linphone_outbound_trunk_id,
+            linphone_sip_domain=settings.linphone_sip_domain,
             agent_name=settings.emergency_agent_name,
             from_number=settings.telnyx_from_number,
             ringing_timeout_seconds=settings.ringing_timeout_seconds,

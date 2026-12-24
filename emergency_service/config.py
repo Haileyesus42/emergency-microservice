@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
     livekit_outbound_trunk_id: str = ""
+    linphone_outbound_trunk_id: str = ""
+    linphone_sip_domain: str = "sip.linphone.org"
     emergency_agent_name: str = "umojee-emergency-agent"
     ringing_timeout_seconds: int = 30
     max_call_duration_seconds: int = 600

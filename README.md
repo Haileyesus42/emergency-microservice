@@ -13,8 +13,9 @@ Concierge, Unity, and Umojee Vision.
   durable outbox work, and final outcome.
 - Digital notifications and voice dispatch are provider adapters. The MVP ships
   with **mock adapters** by default. Real **Telnyx SMS**, **LiveKit/Telnyx SIP
-  voice dispatch**, and an **emergency voice-agent worker** are included behind
-  configuration, but they require provider credentials for real E2E runs.
+  voice dispatch**, a **separate free-Linphone SIP route**, and an **emergency
+  voice-agent worker** are included behind configuration, but they require
+  provider credentials for real E2E runs.
 - The service is not publicly exposed. Node authenticates to it with an HMAC
   service signature.
 
@@ -214,8 +215,12 @@ VOICE_ADAPTER_MODE=livekit
 LIVEKIT_URL=wss://...
 LIVEKIT_API_KEY=
 LIVEKIT_API_SECRET=
+# PSTN contacts (Telnyx)
 LIVEKIT_OUTBOUND_TRUNK_ID=
 TELNYX_FROM_NUMBER=
+# Optional free-Linphone SIP contacts (sip.linphone.org)
+LIVEKIT_LINPHONE_OUTBOUND_TRUNK_ID=
+LIVEKIT_LINPHONE_SIP_DOMAIN=sip.linphone.org
 EMERGENCY_AGENT_NAME=umojee-emergency-agent
 AGENT_CALLBACK_SECRET=
 GROQ_API_KEY=
@@ -238,6 +243,20 @@ The worker is named `umojee-emergency-agent`, reports AMD through
 `/api/v1/emergency/internal/attempts/{attempt_id}/amd` using a per-attempt token,
 and is dispatched only for emergency rooms. The code is present, but real
 provider E2E verification needs valid LiveKit/Telnyx trunk and Groq credentials.
+
+### Free-Linphone SIP contacts
+
+A contact can use a free-Linphone SIP URI such as:
+
+```text
+sip:haileemergencyp1@sip.linphone.org
+```
+
+When `LIVEKIT_LINPHONE_OUTBOUND_TRUNK_ID` is configured, the voice adapter strips
+the full URI to the SIP user (`haileemergencyp1`) and uses the dedicated
+`sip.linphone.org` outbound trunk. This is separate from the Telnyx PSTN trunk.
+SMS is skipped for SIP-only contacts. The free Linphone service is a community
+testing endpoint, not a production emergency carrier.
 
 ## MVP not included yet
 

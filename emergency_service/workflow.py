@@ -154,8 +154,8 @@ def create_case(
 
     if payload.notify_contacts:
         outbox.enqueue(session, case_id=case.id, action="notify_sms")
-        if payload.voice_dispatch and any(contact.phone for contact in contacts):
-            outbox.enqueue(session, case_id=case.id, action="dispatch_voice")
+    if payload.voice_dispatch and any(contact.phone for contact in contacts):
+        outbox.enqueue(session, case_id=case.id, action="dispatch_voice")
     if payload.notify_authorities:
         outbox.enqueue(session, case_id=case.id, action="notify_authorities")
 
@@ -278,7 +278,7 @@ def _send_sms(
     message = build_alert_message(case)
     adapter = adapters.sms
     for contact in _contacts_in_order(session, case.id):
-        if not contact.phone:
+        if not contact.phone or contact.phone.lower().startswith("sip:"):
             continue
         try:
             result = adapter.send(case_id=case.id, to=contact.phone, message=message)

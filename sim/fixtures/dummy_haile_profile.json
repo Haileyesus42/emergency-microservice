@@ -1,0 +1,70 @@
+{
+  "fixture_version": "1",
+  "fictional": true,
+  "description": "FICTIONAL test profile for the Umojee Emergency workflow. Not a real person, contact, medical record, SIP account, or phone number.",
+  "notes": [
+    "Priority 1 uses the verified free Linphone test account sip:haileemergencyp1@sip.linphone.org.",
+    "Priority 2 and Priority 3 use reserved fictional NANP numbers from the 555-0100 through 555-0199 range. Do not dial them.",
+    "The user phone number is also fictional. It is not the Emergency Agent outbound caller ID.",
+    "The current emergency workflow couples voice dispatch to notify_contacts; this fixture sets notify_contacts=true so voice dispatch is enqueued. Voice-only/SIP-only channel selection still needs implementation.",
+    "A direct SIP route from LiveKit to sip.linphone.org still needs to be configured and tested; the existing Telnyx trunk points to sip.telnyx.com.",
+    "A dedicated LiveKit outbound trunk to sip.linphone.org is configured for testing; the voice adapter resolves SIP URIs to the SIP user and uses that trunk."
+  ],
+  "case_payload": {
+    "type": "sos",
+    "user_id": "fictional-haile-emergency-test",
+    "user": {
+      "name": "Haile",
+      "fictional": true,
+      "email": "haile@example.invalid",
+      "phone": "+12025550100",
+      "phone_note": "FICTIONAL reserved NANP test number"
+    },
+    "contacts": [
+      {
+        "id": "fictional-priority-1-linphone",
+        "name": "Fictional Contact One (Priority 1 \u2014 Free Linphone test)",
+        "phone": "sip:haileemergencyp1@sip.linphone.org",
+        "relationship": "friend",
+        "priority": 1
+      },
+      {
+        "id": "fictional-priority-2",
+        "name": "Fictional Contact Two (Priority 2)",
+        "phone": "+12025550102",
+        "relationship": "sister",
+        "priority": 2
+      },
+      {
+        "id": "fictional-priority-3",
+        "name": "Fictional Contact Three (Priority 3)",
+        "phone": "+12025550103",
+        "relationship": "neighbor",
+        "priority": 3
+      }
+    ],
+    "medical": {
+      "blood_type": "O+",
+      "allergies": [
+        "penicillin"
+      ],
+      "medications": [
+        "fictional medication"
+      ],
+      "conditions": [
+        "fictional condition"
+      ],
+      "emergency_notes": "FICTIONAL TEST RECORD \u2014 no real medical data."
+    },
+    "coordinates": {
+      "latitude": 9.03,
+      "longitude": 38.74,
+      "accuracy_meters": 20
+    },
+    "location_label": "Fictional Bole, Addis Ababa (test data)",
+    "notify_contacts": true,
+    "notify_authorities": false,
+    "include_location": true,
+    "voice_dispatch": true
+  }
+}

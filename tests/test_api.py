@@ -195,3 +195,49 @@ def test_cancel_marks_case_and_pending_actions(emergency_app):
         case = session.get(EmergencyCase, case_id)
         assert case is not None
         assert case.status == "cancelled"
+
+
+def test_voice_only_case_does_not_require_notify_contacts(emergency_app):
+    payload = create_payload()
+    payload["notify_contacts"] = False
+    payload["voice_dispatch"] = True
+    response = post_case(emergency_app, payload, idempotency_key="voice-only")
+    assert response.status_code == 202, response.text
+    case_id = response.json()["case_id"]
+
+    with emergency_app["session_factory"]() as session:
+        actions = session.scalars(
+            select(OutboxAction).where(OutboxAction.case_id == case_id)
+        ).all()
+        assert {action.action for action in actions} == {"dispatch_voice"}
+        process_pending(
+            session,
+            settings=emergency_app["settings"],
+            adapters=build_adapters(),
+            worker_id="test-worker",
+        )
+        attempts = session.scalars(
+            select(EmergencyAttempt).where(EmergencyAttempt.case_id == case_id)
+        ).all()
+        assert {attempt.channel for attempt in attempts} == {"voice"}
+
+
+def test_sms_skips_sip_only_contact(emergency_app):
+    payload = create_payload()
+    payload["contacts"][0]["phone"] = "sip:haileemergencyp1@sip.linphone.org"
+    payload["voice_dispatch"] = False
+    response = post_case(emergency_app, payload, idempotency_key="sip-sms-skip")
+    assert response.status_code == 202, response.text
+    case_id = response.json()["case_id"]
+
+    with emergency_app["session_factory"]() as session:
+        process_pending(
+            session,
+            settings=emergency_app["settings"],
+            adapters=build_adapters(),
+            worker_id="test-worker",
+        )
+        attempts = session.scalars(
+            select(EmergencyAttempt).where(EmergencyAttempt.case_id == case_id)
+        ).all()
+        assert attempts == []
