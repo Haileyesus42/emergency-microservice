@@ -37,15 +37,15 @@ def test_telnyx_sms_sends_message():
 
 def test_telnyx_mode_requires_config():
     with pytest.raises(RuntimeError):
-        build_adapters(Settings(adapter_mode="telnyx"))
+        build_adapters(Settings(_env_file=None, adapter_mode="telnyx"))
 
 
 def test_mock_mode_uses_mock_adapters():
-    adapters = build_adapters(Settings(adapter_mode="mock"))
+    adapters = build_adapters(Settings(_env_file=None, adapter_mode="mock"))
     assert isinstance(adapters, Adapters)
     assert adapters.sms.provider_name == "mock-sms"
 
 
 def test_livekit_voice_requires_configuration():
     with pytest.raises(RuntimeError):
-        build_adapters(Settings(voice_adapter_mode="livekit"))
+        build_adapters(Settings(_env_file=None, voice_adapter_mode="livekit"))

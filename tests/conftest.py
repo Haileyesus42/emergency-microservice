@@ -17,6 +17,7 @@ from emergency_service.security import sign_service_request
 @pytest.fixture()
 def emergency_app():
     settings = Settings(
+        _env_file=None,
         database_url="sqlite+pysqlite://",
         auto_create_tables=True,
         service_id="umojee-node",

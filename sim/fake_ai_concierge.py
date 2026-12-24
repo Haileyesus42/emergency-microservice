@@ -13,10 +13,18 @@ from __future__ import annotations
 import os
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="Fake AI Concierge", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-TEST_PHONE = os.getenv("TEST_PHONE", "+16293965086")
+TEST_PHONE = os.getenv("TEST_PHONE", "sip:haileemergencyp1@sip.linphone.org")
 TEST_NAME = os.getenv("TEST_NAME", "Simulated Traveler")
 
 

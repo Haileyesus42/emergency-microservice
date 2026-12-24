@@ -19,7 +19,13 @@ const EMERGENCY_API_URL = (process.env.EMERGENCY_API_URL || "http://127.0.0.1:80
 const AI_CONCIERGE_URL = (process.env.AI_CONCIERGE_URL || "http://127.0.0.1:8090").replace(/\/$/, "");
 const SERVICE_ID = process.env.SERVICE_ID || "umojee-node";
 const SERVICE_SECRET = process.env.SERVICE_SECRET || "";
-const TEST_PHONE = process.env.TEST_PHONE || "+16293965086";
+const TEST_PHONE = process.env.TEST_PHONE || "sip:haileemergencyp1@sip.linphone.org";
+
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET,POST,OPTIONS",
+  "access-control-allow-headers": "content-type",
+};
 
 function signServiceRequest({ method, path, body, timestamp }) {
   const bodyHash = crypto.createHash("sha256").update(body).digest("hex");
@@ -32,6 +38,27 @@ async function readJson(req) {
   for await (const chunk of req) chunks.push(chunk);
   if (!chunks.length) return {};
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+function signedHeaders(method, path, body) {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  return {
+    "x-service-id": SERVICE_ID,
+    "x-timestamp": timestamp,
+    "x-signature": signServiceRequest({ method, path, body, timestamp }),
+  };
+}
+
+async function getCaseStatus(caseId) {
+  if (!SERVICE_SECRET) throw new Error("SERVICE_SECRET is required");
+  const path = `/api/v1/emergency/cases/${encodeURIComponent(caseId)}`;
+  const body = Buffer.alloc(0);
+  const response = await fetch(`${EMERGENCY_API_URL}${path}`, {
+    method: "GET",
+    headers: signedHeaders("GET", path, body),
+  });
+  const result = await response.json().catch(() => ({}));
+  return { statusCode: response.status, result };
 }
 
 async function triggerSos(input) {
@@ -75,13 +102,10 @@ async function triggerSos(input) {
 
   const path = "/api/v1/emergency/cases";
   const body = Buffer.from(JSON.stringify(payload), "utf8");
-  const timestamp = String(Math.floor(Date.now() / 1000));
   const headers = {
     "content-type": "application/json",
     "idempotency-key": input.idempotency_key || crypto.randomUUID(),
-    "x-service-id": SERVICE_ID,
-    "x-timestamp": timestamp,
-    "x-signature": signServiceRequest({ method: "POST", path, body, timestamp }),
+    ...signedHeaders("POST", path, body),
   };
   const response = await fetch(`${EMERGENCY_API_URL}${path}`, { method: "POST", headers, body });
   const result = await response.json().catch(() => ({}));
@@ -89,7 +113,13 @@ async function triggerSos(input) {
 }
 
 const server = http.createServer(async (req, res) => {
+  for (const [name, value] of Object.entries(CORS_HEADERS)) res.setHeader(name, value);
   try {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (req.method === "GET" && req.url === "/healthz") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ status: "ok", service: "fake-node", emergency_api: EMERGENCY_API_URL, ai_concierge: AI_CONCIERGE_URL }));
@@ -98,6 +128,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && req.url === "/trigger-sos") {
       const input = await readJson(req);
       const result = await triggerSos(input);
+      res.writeHead(result.statusCode, { "content-type": "application/json" });
+      res.end(JSON.stringify(result));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/case/")) {
+      const caseId = decodeURIComponent(req.url.slice("/case/".length));
+      if (!caseId) throw new Error("case id is required");
+      const result = await getCaseStatus(caseId);
       res.writeHead(result.statusCode, { "content-type": "application/json" });
       res.end(JSON.stringify(result));
       return;
